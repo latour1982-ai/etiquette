@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Étiquette ワイン手帖</title>
-<meta name="claude:search" content="飲んだワインを手軽に記録して振り返るための手帖アプリ。ラベル写真を添え、各自のGemini連携で銘柄情報を読み取って、簡単なテイスティングと「おいしかったか」「また飲みたいか」を残せる。過去の記録は国・品種・価格帯・同席者などの切り口で並べ替え・集計できる。Googleドライブへの保存と、友人向けの使い方ガイド付き。深いボルドー色の帯と白い紙面のシックなワインセラー風デザイン。">
+<meta name="claude:search" content="飲んだワインを手軽に記録して振り返るための手帖アプリ。ラベル写真を添え（写真ライブラリから複数枚まとめて登録も可）、各自のGemini連携で銘柄情報を読み取って、簡単なテイスティングと「おいしかったか」「また飲みたいか」を残せる。過去の記録は国・品種・価格帯・同席者などの切り口で並べ替え・集計できる。Googleドライブへの保存と、友人向けの使い方ガイド付き。深いボルドー色の帯と白い紙面のシックなワインセラー風デザイン。">
 <meta name="theme-color" content="#4a0f20">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%234a0f20'/%3E%3Cpath d='M16 10h32v44H16z' fill='none' stroke='%23d9d9df' stroke-width='2.5'/%3E%3Ctext x='32' y='43' font-family='Georgia,serif' font-size='30' text-anchor='middle' fill='%23ffffff'%3E%C3%89%3C/text%3E%3C/svg%3E">
 <link rel="manifest" href="manifest.webmanifest">
@@ -38,12 +38,15 @@ header{background:var(--wine);color:#fff;padding-top:env(safe-area-inset-top)}
 .brand p{margin:2px 0 0;font-size:13px;color:#e8d6dc}
 .add{margin-left:auto;background:#fff;color:var(--wine);border:0;border-radius:999px;padding:0 18px;height:44px;font-weight:700;display:flex;align-items:center;gap:6px;flex:none}
 .add:hover{background:var(--silver)}
+.add.alt{background:none;color:#fff;border:1px solid rgba(255,255,255,.45)}
+.add.alt:hover{background:rgba(255,255,255,.12)}
+.add.alt+.add{margin-left:0}
 .kpi{display:flex;gap:22px;flex-wrap:wrap;padding:6px 0 14px;color:#ecdde2;font-size:13px}
 .kpi b{display:block;font:600 26px/1.1 "Cormorant Garamond",serif;color:#fff}
 nav{display:flex;gap:4px;border-top:1px solid rgba(255,255,255,.14)}
 nav a{color:#e3cfd5;text-decoration:none;padding:12px 12px;font-size:15px;border-bottom:3px solid transparent;min-height:44px}
 nav a[aria-current]{color:#fff;border-color:var(--silver);font-weight:700}
-@media(max-width:520px){.brand h1{font-size:28px}.add span{display:none}.add{width:44px;padding:0;justify-content:center}}
+@media(max-width:600px){.brand h1{font-size:28px}.add span{display:none}.add{width:44px;padding:0;justify-content:center}}
 </style>
 <header>
   <div class="wrap">
@@ -56,6 +59,7 @@ nav a[aria-current]{color:#fff;border-color:var(--silver);font-weight:700}
         <text x="32" y="48.5" text-anchor="middle" font-family="Cormorant Garamond,Georgia,serif" font-size="8" fill="#fff" letter-spacing=".5">ÉTIQUETTE</text>
       </svg>
       <div class="brand"><h1>Étiquette</h1><p class="jp">飲んだワインの手帖</p></div>
+      <button class="add alt" id="batchBtn" aria-label="写真からまとめて登録"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="5" width="12" height="11" rx="1.5"/><path d="M5.5 5V3.5h12v11H14.5"/><circle cx="7" cy="9" r="1.3"/><path d="M3 15l4-3.5 3 2.5 2-1.5 2.5 2"/></svg><span>写真からまとめて</span></button>
       <button class="add" id="addBtn" aria-label="記録する"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M9 3v12M3 9h12" stroke="currentColor" stroke-width="2"/></svg><span>記録する</span></button>
     </div>
     <div class="kpi" id="kpi"></div>
@@ -311,6 +315,7 @@ code{font-size:13px;overflow-wrap:anywhere}
       <li><span><b>このアプリに貼り付ける</b><p>「設定」→「ラベル読み取り（Gemini連携）」の「Gemini APIキー」欄に貼り付ければ完了です。</p></span></li>
       <li><span><b>使ってみる</b><p>「記録する」→ ラベル写真を選ぶと自動で読み取りが始まります。結果は間違うこともあるので、保存前に確認してください。</p></span></li>
     </ol>
+    <div class="warn"><b>写真からまとめて登録：</b>画面右上の <span class="mock">写真のアイコン</span> を押すと、iPhoneの写真ライブラリからラベル写真を何枚でも選べます。1枚ずつ読み取って一覧に並ぶので、確認して「保存」を押すだけ。飲んだ日には写真の撮影日が入ります。</div>
     <div class="warn">APIキーは<b>あなたの端末の中にだけ</b>保存されます。利用料は無料枠の範囲なら0円で、請求はキーを発行したあなたのアカウントに付きます（支払い設定をしなければ課金されません）。キーは他人に教えないでください。</div>
   </div>
 
@@ -423,6 +428,44 @@ code{font-size:13px;overflow-wrap:anywhere}
       </fieldset>
     </form>
     <div class="foot"><button class="btn" data-close>キャンセル</button><button class="btn pri" id="saveBtn">保存する</button></div>
+  </div>
+</div>
+
+<style>
+.bpick{display:grid;gap:10px;margin-bottom:14px}
+.bpick label.btn{display:flex;align-items:center;justify-content:center;gap:8px;height:52px;font-size:16px}
+.bcommon{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.bcommon label{display:grid;gap:3px;font-size:13px;color:var(--mute)}
+.bi{display:grid;grid-template-columns:84px minmax(0,1fr);gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;margin-bottom:10px}
+.bi.off{opacity:.45}
+.bi .th{width:84px;height:112px;border-radius:8px;overflow:hidden;background:var(--soft)}
+.bi .th img{width:100%;height:100%;object-fit:cover}
+.bi .f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.bi .f .w{grid-column:1/-1}
+.bi .inp{height:40px;font-size:16px;padding:0 8px}
+.bi .st{font-size:12px;color:var(--mute);display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.bi .st .ok{color:var(--acc);font-weight:700}
+.bi .meta{grid-column:1/-1;font-size:12px;color:var(--mute);overflow-wrap:anywhere}
+.bi .inc{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink)}
+.bi .inc input{width:20px;height:20px}
+.dup{background:var(--soft);border-radius:6px;padding:1px 6px;color:var(--ink)}
+</style>
+<div class="ov" id="ovBatch" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="bTitle">
+    <div class="sh"><h2 id="bTitle">写真からまとめて登録</h2><button class="x" data-close aria-label="閉じる">×</button></div>
+    <div class="sb">
+      <div class="bpick">
+        <label class="btn pri">ラベル写真を選ぶ（複数可）<input type="file" id="bFiles" accept="image/*" multiple hidden></label>
+        <p class="note" id="bEngine" style="margin:0"></p>
+      </div>
+      <div class="bcommon" id="bCommon" hidden>
+        <label>場所（全部に）<input class="inp" id="bPlace" list="dlPlace" placeholder="空欄なら入れない"></label>
+        <label>一緒に飲んだ人（全部に）<input class="inp" id="bCompany" list="dlCompany"></label>
+      </div>
+      <p class="note" id="bProg" style="margin:0 0 10px"></p>
+      <div id="bList"></div>
+    </div>
+    <div class="foot"><button class="btn" data-close>キャンセル</button><button class="btn pri" id="bSave" disabled>保存する</button></div>
   </div>
 </div>
 
@@ -547,7 +590,7 @@ const Drive=(()=>{
         if(r.ok)st.fileId=(await r.clone().json()).id}
       if(!r.ok)throw new Error('保存失敗（'+r.status+'）');
       items=m.items;tomb=m.tomb;lset(LK,items);lset('etiquette.v1.tomb',tomb);
-      st.last=Date.now();saveSt();busy=false;set('ok');renderAll();
+      st.last=Date.now();saveSt();busy=false;set('ok');renderAll();setTimeout(compactAll,300);
     }catch(e){busy=false;if(e.expired)set('expired');else set('error',e.message||'同期できませんでした')}
     if(again){again=false;later()}
   }
@@ -752,6 +795,19 @@ function save(){
 function loadImg(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),i=new Image();i.onload=()=>{res(i)};i.onerror=()=>rej(new Error('画像を読み込めませんでした'));i.src=u})}
 function shrink(img,max,q){const s=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*s);c.height=Math.round(img.naturalHeight*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',q)}
 const b64=d=>d.split(',')[1];
+// 記録に保存するラベル写真（Googleドライブにも入る）は小さく圧縮する：長辺360px・約15KB目安
+const PHOTO_LIMIT=24000;
+function shrinkPhoto(img){let d=shrink(img,360,.6);if(d.length>PHOTO_LIMIT)d=shrink(img,300,.5);if(d.length>PHOTO_LIMIT)d=shrink(img,260,.45);return d}
+let compacting=false;
+async function compactAll(){
+  if(compacting)return;compacting=true;let n=0;
+  try{for(const x of items.slice()){
+    if(!x.photo||x.photo.length<=PHOTO_LIMIT*1.1)continue;
+    try{const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=x.photo});
+      const d=shrinkPhoto(img);if(d.length<x.photo.length){upsert({...x,photo:d},true);putRemote(items.find(y=>y.id===x.id));n++}}catch(e){}
+  }}finally{compacting=false}
+  if(n){persistLocal();renderAll()}
+}
 const toBlob=d=>{const s=atob(b64(d)),a=new Uint8Array(s.length);for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return new Blob([a],{type:'image/jpeg'})};
 
 /* ---------- label reading ---------- */
@@ -778,20 +834,96 @@ async function viaClaude(img){
   const r=await sampleFn(PROMPT,{images:[toBlob(img)],cache:false});
   return parseJSON(r.text);
 }
+function engines(){return settings.key?(sampleFn?[viaGemini,viaClaude]:[viaGemini]):(sampleFn?[viaClaude]:[])}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function readAny(img,onTry){
+  let err=null;
+  for(const f of engines()){
+    for(let t=0;t<2;t++){
+      onTry&&onTry(f===viaGemini?'Gemini':'Claude');
+      try{return{res:await f(img),who:f===viaGemini?'Gemini':'Claude'}}
+      catch(e){err=e;if(e.code==='not_granted'){sampleFn=null;break}
+        if(t===0&&(/上限|429|rate/i.test(e.message||'')||e.code==='rate_limited')){await sleep(20000);continue}break}
+    }
+  }
+  throw err||new Error('読み取りに使えるAIがありません');
+}
 async function readLabel(){
   const img=fullImg||photo;if(!img)return;
   const btn=$('#readBtn'),msg=$('#readMsg');btn.disabled=true;
-  const order=settings.key?(sampleFn?[viaGemini,viaClaude]:[viaGemini]):(sampleFn?[viaClaude]:[viaGemini]);
-  let res=null,err=null,who='';
-  for(const f of order){msg.innerHTML=`<span class="spin"></span> ${f===viaGemini?'Gemini':'Claude'}で読み取り中…`;try{res=await f(img);who=f===viaGemini?'Gemini':'Claude';break}catch(e){err=e;if(e.code==='not_granted')sampleFn=null}}
+  let res=null,who='';
+  try{({res,who}=await readAny(img,w=>msg.innerHTML=`<span class="spin"></span> ${w}で読み取り中…`))}catch(e){btn.disabled=false;msg.textContent=(e&&e.message)||'読み取れませんでした';return}
   btn.disabled=false;
-  if(!res){msg.textContent=(err&&err.message)||'読み取れませんでした';return}
   const n=[];
   ['name','producer','vintage','country','region','grapes','abv','price'].forEach(k=>{let v=String(res[k]??'').trim();if(k==='price'||k==='abv')v=v.replace(/[^\d.]/g,'');if(v){form[k].value=v;n.push(form[k]);}});
   if(TC[res.type]){form.type.value=res.type;n.push(form.type)}
   n.forEach(el=>{el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash')});
   msg.textContent=n.length?`${who}が${n.length}項目を入力しました。内容を確認してください。`:'情報を読み取れませんでした';
 }
+
+/* ---------- batch from photos ---------- */
+function exifDate(buf){
+  try{const v=new DataView(buf);if(v.getUint16(0)!==0xFFD8)return'';let o=2;
+    while(o<v.byteLength-4){const m=v.getUint16(o);if((m&0xFF00)!==0xFF00)return'';const len=v.getUint16(o+2);
+      if(m===0xFFE1&&v.getUint32(o+4)===0x45786966){const t=o+10,le=v.getUint16(t)===0x4949,g16=x=>v.getUint16(x,le),g32=x=>v.getUint32(x,le);
+        const ifd=(start,want)=>{const n=g16(start);for(let i=0;i<n;i++){const e=start+2+i*12;if(want.includes(g16(e)))return[g16(e),g32(e+8)]}return null};
+        let r=ifd(t+g32(t+4),[0x8769,0x0132]),date='';
+        const ex=ifd(t+g32(t+4),[0x8769]);if(ex){const d=ifd(t+ex[1],[0x9003]);if(d){let s2='';for(let i=0;i<10;i++)s2+=String.fromCharCode(v.getUint8(t+d[1]+i));date=s2}}
+        if(!date){const d=ifd(t+g32(t+4),[0x0132]);if(d){let s2='';for(let i=0;i<10;i++)s2+=String.fromCharCode(v.getUint8(t+d[1]+i));date=s2}}
+        return /^\d{4}:\d\d:\d\d$/.test(date)?date.replace(/:/g,'-'):''}
+      o+=2+len}
+  }catch(e){}return''
+}
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+let batch=[],bRun=0;
+function openBatch(){batch=[];bRun++;$('#bList').innerHTML='';$('#bProg').textContent='';$('#bCommon').hidden=true;$('#bSave').disabled=true;$('#bPlace').value='';$('#bCompany').value='';
+  const e=engines();$('#bEngine').innerHTML=e.length?`選んだ写真を${e[0]===viaGemini?'Gemini':'Claude'}が1枚ずつ読み取り、ワイン名などを入力します。iPhoneでは「写真ライブラリ」から複数枚を選べます。飲んだ日は写真の撮影日を使います。`:'いまは自動読み取りが使えないため、写真だけ添えた下書きを作ります（ワイン名は手入力）。<a href="#settings" style="color:var(--acc)">設定でGeminiと連携</a>すると自動で読み取れます。';
+  fillLists();show('#ovBatch')}
+function dupOf(b){const n=(b.name||'').replace(/\s/g,'');if(!n)return null;return items.find(x=>(x.name||'').replace(/\s/g,'')===n&&String(x.vintage||'')===String(b.vintage||''))}
+function bCard(b,i){const d=dupOf(b);
+  return `<div class="bi${b.on?'':' off'}" data-i="${i}"><div class="th"><img src="${esc(b.photo)}" alt=""></div><div>
+  <div class="st">${b.state==='read'?'<span class="spin"></span> 読み取り中…':b.state==='wait'?'待機中':b.state==='ok'?`<span class="ok">✓ ${esc(b.who)}が読み取り</span>`:b.state==='err'?`<span>⚠ ${esc(b.err)}</span>`:'写真のみ'}${d?'<span class="dup">登録済みかも</span>':''}
+  <label class="inc" style="margin-left:auto"><input type="checkbox" data-k="on" ${b.on?'checked':''}>保存する</label></div>
+  <div class="f"><input class="inp w" data-k="name" value="${esc(b.name)}" placeholder="ワイン名（必須）">
+  <input class="inp" data-k="vintage" value="${esc(b.vintage)}" placeholder="ヴィンテージ" inputmode="numeric">
+  <select class="inp" data-k="type">${TYPES.map(([t])=>`<option${t===b.type?' selected':''}>${t}</option>`).join('')}</select>
+  <input class="inp w" type="date" data-k="date" value="${esc(b.date)}"></div></div>
+  <div class="meta">${esc([b.producer,[b.country,b.region].filter(Boolean).join(' / '),b.grapes,+b.price?yen(b.price):''].filter(Boolean).join('　'))}</div></div>`}
+function drawBatch(){$('#bList').innerHTML=batch.map(bCard).join('');const n=batch.filter(b=>b.on&&b.name.trim()).length;$('#bSave').disabled=!n;$('#bSave').textContent=n?`${n}本を保存`:'保存する'}
+function patchCard(i){const el=$(`#bList .bi[data-i="${i}"]`);if(!el){drawBatch();return}const a=document.activeElement;if(a&&el.contains(a)){const st=el.querySelector('.st');const tmp=document.createElement('div');tmp.innerHTML=bCard(batch[i],i);st.replaceWith(tmp.querySelector('.st'));}else{el.outerHTML=bCard(batch[i],i)}const n=batch.filter(b=>b.on&&b.name.trim()).length;$('#bSave').disabled=!n;$('#bSave').textContent=n?`${n}本を保存`:'保存する'}
+$('#bFiles').addEventListener('change',async e=>{
+  const files=[...e.target.files];e.target.value='';if(!files.length)return;const run=bRun,base=batch.length;
+  $('#bCommon').hidden=false;$('#bProg').textContent='写真を準備中…';
+  for(const f of files){try{const buf=await f.arrayBuffer();const img=await loadImg(new Blob([buf],{type:f.type||'image/jpeg'}));
+      const date=exifDate(buf)||(f.lastModified?ymd(new Date(f.lastModified)):today());
+      batch.push({on:true,state:engines().length?'wait':'none',full:shrink(img,1280,.85),photo:shrinkPhoto(img),name:'',producer:'',vintage:'',type:'赤',country:'',region:'',grapes:'',abv:'',price:'',date,who:'',err:''})}
+    catch(er){toast('読み込めない写真がありました')}}
+  drawBatch();
+  if(!engines().length){$('#bProg').textContent=`${batch.length}枚。ワイン名を入れてから保存してください。`;return}
+  for(let i=base;i<batch.length;i++){
+    if(run!==bRun)return;const b=batch[i];b.state='read';patchCard(i);
+    $('#bProg').textContent=`読み取り中 ${i+1} / ${batch.length}`;
+    try{const{res,who}=await readAny(b.full);
+      ['name','producer','vintage','country','region','grapes'].forEach(k=>{const v=String(res[k]??'').trim();if(v&&!b[k+'_e'])b[k]=v});
+      ['abv','price'].forEach(k=>{const v=String(res[k]??'').replace(/[^\d.]/g,'');if(v)b[k]=v});
+      if(TC[res.type]&&!b.type_e)b.type=res.type;b.state='ok';b.who=who}
+    catch(er){b.state='err';b.err=er.message||'読み取れませんでした'}
+    if(run!==bRun)return;patchCard(i);
+  }
+  $('#bProg').textContent=`${batch.length}枚の読み取りが終わりました。内容を確認して保存してください。`;
+});
+$('#bList').addEventListener('input',e=>{const el=e.target,c=el.closest('.bi');if(!c||!el.dataset.k)return;const b=batch[+c.dataset.i],k=el.dataset.k;
+  if(k==='on'){b.on=el.checked;c.classList.toggle('off',!b.on)}else{b[k]=el.value;b[k+'_e']=true}
+  const n=batch.filter(x=>x.on&&x.name.trim()).length;$('#bSave').disabled=!n;$('#bSave').textContent=n?`${n}本を保存`:'保存する'});
+$('#bSave').onclick=()=>{
+  const place=$('#bPlace').value.trim(),company=$('#bCompany').value.trim(),now=Date.now();let n=0,skip=0;
+  batch.forEach(b=>{if(!b.on)return;if(!b.name.trim()){skip++;return}
+    upsert({id:uid(),name:b.name.trim(),producer:b.producer,vintage:b.vintage,type:b.type,country:b.country,region:b.region,grapes:b.grapes,abv:b.abv,price:b.price?+b.price||'':'',date:b.date||today(),place,company,food:'',aroma:[],rating:0,again:'',value:0,oneline:'',comment:'',photo:b.photo,method:'',createdAt:now,sweet:0,acid:0,tannin:0,body:0,finish:0,hue:0,mousse:0},true);n++});
+  persistLocal();items.slice(-n).forEach(putRemote);renderAll();bRun++;hide('#ovBatch');
+  toast(`${n}本を登録しました。★評価などは各記録の「編集」から付けられます`+(skip?`（名前のない${skip}枚は保存していません）`:''));
+};
+$('#batchBtn').onclick=openBatch;
+$$('#ovBatch [data-close]').forEach(b=>b.addEventListener('click',()=>bRun++));
 
 /* ---------- overlay & toast ---------- */
 function show(s){$(s).hidden=false;document.body.style.overflow='hidden'}
@@ -822,7 +954,7 @@ async function download(name,text,type){
 const COLS=[['date','飲んだ日'],['name','名前'],['producer','生産者'],['vintage','ヴィンテージ'],['type','タイプ'],['country','国'],['region','産地'],['grapes','品種'],['price','価格'],['abv','度数'],['place','場所'],['company','一緒に'],['food','料理'],['rating','評価'],['again','また飲みたい'],['value','コスパ'],['method','製法'],['hue','色調'],['mousse','泡立ち'],['sweet','甘み'],['acid','酸味'],['tannin','渋み'],['body','ボディ'],['finish','余韻'],['aroma','香り'],['oneline','ひとこと'],['comment','メモ']];
 $('#exJson').onclick=()=>download('etiquette-'+today()+'.json',JSON.stringify(items,null,1),'application/json');
 $('#exCsv').onclick=()=>{const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const rows=[COLS.map(c=>q(c[1])).join(',')].concat(items.map(x=>COLS.map(([k])=>q(k==='aroma'?(x.aroma||[]).join('、'):k==='again'?AG[x.again]||'':k==='value'&&x.value?VALUE[x.value-1][1]:SEGKEYS.includes(k)?((segsFor(x.type).find(z=>z[0]===k)||[,,[]])[2][x[k]-1]||''):x[k])).join(',')));download('etiquette-'+today()+'.csv','﻿'+rows.join('\n'),'text/csv')};
-$('#imJson').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{let a=JSON.parse(await f.text());if(a&&Array.isArray(a.items))a=a.items;if(!Array.isArray(a))throw 0;let n=0;a.forEach(x=>{if(x&&x.name){x.id=x.id||uid();upsert(x,true);putRemote(items.find(y=>y.id===x.id));n++}});persistLocal();renderAll();renderSettings();toast(n+'件を読み込みました')}catch(er){toast('JSONを読み込めませんでした')}e.target.value=''};
+$('#imJson').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{let a=JSON.parse(await f.text());if(a&&Array.isArray(a.items))a=a.items;if(!Array.isArray(a))throw 0;let n=0;a.forEach(x=>{if(x&&x.name){x.id=x.id||uid();upsert(x,true);putRemote(items.find(y=>y.id===x.id));n++}});persistLocal();renderAll();renderSettings();toast(n+'件を読み込みました');compactAll()}catch(er){toast('JSONを読み込めませんでした')}e.target.value=''};
 let wipeArm=0;
 $('#wipe').onclick=()=>{if(Date.now()-wipeArm>4000){wipeArm=Date.now();toast('もう一度押すと、すべての記録を削除します'+(Drive.on()?'（Googleドライブからも消えます）':''));return}const bak=items.slice(),now=Date.now();bak.forEach(x=>{tomb[x.id]=now;delRemote(x.id)});items=[];persistLocal();renderAll();renderSettings();toast('すべて削除しました',()=>{bak.forEach(x=>{upsert(x,true);putRemote(x)});persistLocal();renderAll();renderSettings()})};
 
@@ -854,7 +986,7 @@ $('#aromaIn').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const a
 $('#againIn').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;fv.again=fv.again===b.dataset.ag?'':b.dataset.ag;drawOpts()};
 $('#valueIn').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const v=+b.dataset.va;fv.value=fv.value===v?0:v;drawOpts()};
 $('#starIn').onclick=e=>{const b=e.target.closest('button');if(!b)return;const r=b.getBoundingClientRect(),i=+b.dataset.s,v=(e.clientX-r.left<r.width/2)?i-.5:i;fv.rating=fv.rating===v?0:v;drawStars()};
-$('#pbox').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;try{const img=await loadImg(f);fullImg=shrink(img,1280,.85);setPhoto(shrink(img,420,.72));if(sampleFn||settings.key)readLabel()}catch(er){toast(er.message)}});
+$('#pbox').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;try{const img=await loadImg(f);fullImg=shrink(img,1280,.85);setPhoto(shrinkPhoto(img));if(sampleFn||settings.key)readLabel()}catch(er){toast(er.message)}});
 $('#rmPhoto').onclick=()=>{fullImg=null;setPhoto('')};
 $('#readBtn').onclick=readLabel;
 addEventListener('hashchange',route);
@@ -864,7 +996,7 @@ $('#v-help').addEventListener('click',e=>{const a=e.target.closest('[data-jump]'
 $('#kpi').addEventListener('click',e=>{const b=e.target.closest('[data-g]');if(b)Drive.act(b.dataset.g)});
 $('#gBtns').addEventListener('click',e=>{const b=e.target.closest('[data-g]');if(b)Drive.act(b.dataset.g)});
 
-Drive.init();route();renderAll();guideBar();
+Drive.init();route();renderAll();guideBar();setTimeout(compactAll,800);
 
 /* ---------- Claude capabilities (only inside Claude) ---------- */
 (async()=>{
