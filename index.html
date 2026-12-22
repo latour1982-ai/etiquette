@@ -17,6 +17,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#fbfafa,#120a0d);--card:light-dark(#ffffff,#1c1115);--ink:light-dark(#1f1417,#f3eaec);--mute:light-dark(#6e5f63,#b3a2a7);--line:light-dark(#e7dfe1,#33242a);--wine:light-dark(#4a0f20,#2a0912);--wine2:light-dark(#6b1a30,#4a1424);--acc:light-dark(#b3264a,#e0607f);--silver:#d4d4db;--soft:light-dark(#f4eef0,#24161b)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
 h1,h2,h3{font-family:"Cormorant Garamond","Shippori Mincho",serif;font-weight:600;line-height:1.1;margin:0}
 .jp{font-family:"Shippori Mincho",serif}
@@ -988,6 +989,7 @@ function toast(m,undo){$('#toastMsg').textContent=m;undoFn=undo||null;$('#toastB
 function route(){const h=(location.hash||'#list').slice(1),v=['list','stats','help','settings'].includes(h)?h:'list';
   ['list','stats','help','settings'].forEach(k=>$('#v-'+k).hidden=k!==v);
   $$('#nav a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+v));
+  if(v==='help'){try{localStorage.setItem('etiquette.v1.guideOff','1')}catch(e){}guideBar()}
   if(v==='stats')renderStats();if(v==='settings')renderSettings()}
 function renderAll(){renderKpi();renderList();if(!$('#v-stats').hidden)renderStats()}
 
