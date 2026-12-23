@@ -813,12 +813,12 @@ const toBlob=d=>{const s=atob(b64(d)),a=new Uint8Array(s.length);for(let i=0;i<s
 
 /* ---------- label reading ---------- */
 let sampleFn=null;
-const PROMPT=`あなたはワインの専門家です。添付のワインラベル写真から、そのワインの情報を読み取ってください。ラベルに書かれていない項目も、銘柄から確実に分かる一般的な情報（産地・主な品種・タイプなど）なら補ってかまいません。分からない項目は空文字にしてください。
-日本語（カタカナ表記はワイン業界で一般的なもの）で、次のJSONだけを返してください。説明文やコードブロック記号は不要です。
-{"name":"ワイン名（キュヴェ名・アペラシオン名を含む）","producer":"生産者","vintage":"西暦4桁またはNVなら空文字","type":"赤|白|ロゼ|泡|オレンジ|甘口|酒精強化 のいずれか","country":"国名","region":"主な産地（例：ブルゴーニュ、ナパ・ヴァレー）","grapes":"品種（複数は「、」区切り）","abv":"度数の数字のみ","price":"日本での一般的な小売価格の目安（円・数字のみ、分からなければ空文字）"}`;
+const PROMPT=`ワインラベルの写真です。ラベルから読み取れる情報を、次のJSONだけで返してください（説明文不要）。日本語・カタカナはワイン業界で一般的な表記。分からない項目は空文字。銘柄から確実に分かる産地・主な品種・タイプは補ってよい。
+{"name":"ワイン名","producer":"生産者","vintage":"西暦4桁（NVは空文字）","type":"赤|白|ロゼ|泡|オレンジ|甘口|酒精強化","country":"国","region":"産地","grapes":"品種（「、」区切り）","abv":"度数の数字"}`;
 function parseJSON(t){if(typeof t==='object'&&t)return t;const m=String(t||'').match(/\{[\s\S]*\}/);if(!m)throw new Error('読み取り結果を解釈できませんでした');return JSON.parse(m[0])}
 const GEMINI_FALLBACK=['gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite'];
-let geminiOK='';// 直近で成功したモデル（同じセッション中はこれを先に使う）
+let geminiOK='',noThink=false;
+const tfetch=(url,o,ms)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);return fetch(url,{...o,signal:c.signal}).finally(()=>clearTimeout(t))};// 直近で成功したモデル（同じセッション中はこれを先に使う）
 async function viaGemini(img){
   if(!settings.key)throw new Error('ラベル読み取りを使うには「設定」でGemini APIキーを入れてください');
   const first=settings.model||'gemini-3.8-flash';
@@ -828,10 +828,10 @@ async function viaGemini(img){
   let last=null;
   for(const [model,ground] of tries){
     const body={contents:[{role:'user',parts:[{text:PROMPT},{inline_data:{mime_type:'image/jpeg',data:b64(img)}}]}]};
-    body.generationConfig={responseMimeType:'application/json'};
+    body.generationConfig={responseMimeType:'application/json',maxOutputTokens:400,temperature:0};if(!noThink)body.generationConfig.thinkingConfig={thinkingLevel:'minimal'};
     let r;
-    try{r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':settings.key},body:JSON.stringify(body)})}
-    catch(e){throw new Error('Geminiに接続できませんでした（通信環境を確認してください。Claude内ではGoogleへの通信が制限されています）')}
+    try{r=await tfetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':settings.key},body:JSON.stringify(body)},25000)}
+    catch(e){if(e.name==='AbortError'){last={status:408,msg:'時間切れ',model};continue}throw new Error('Geminiに接続できませんでした（通信環境を確認してください。Claude内ではGoogleへの通信が制限されています）')}
     const j=await r.json().catch(()=>({}));
     if(r.ok){
       const t=(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
@@ -839,6 +839,7 @@ async function viaGemini(img){
       geminiOK=model;return parseJSON(t);
     }
     const msg=String(j.error?.message||'');last={status:r.status,msg,model,ground};
+    if(r.status===400&&!noThink&&/think/i.test(msg)){noThink=true;tries.splice(tries.indexOf(tries.find(x=>x[0]===model))+1,0,[model,false]);continue}
     if((r.status===400||r.status===403)&&/API[_ ]?key|API_KEY|permission|PERMISSION_DENIED/i.test(msg+JSON.stringify(j.error?.details||'')))
       throw new Error('APIキーが正しくないか、無効になっています（設定で貼り直してください）');
     if([429,404,400,500,503].includes(r.status))continue;// 次の組み合わせを試す
@@ -864,10 +865,10 @@ const WEB_MODEL='gemini-2.5-flash-lite';
 async function enrichWeb(res){
   const q={name:res.name||'',producer:res.producer||'',vintage:res.vintage||'',country:res.country||'',region:res.region||''};
   if(!q.name&&!q.producer)return null;
-  const prompt=`次のワインについてGoogle検索で調べ、正確な情報をJSONだけで返してください（説明文・コードブロック記号は不要）。分からない項目は空文字。日本語で、カタカナはワイン業界で一般的な表記にしてください。
-ワイン: ${JSON.stringify(q)}
-{"name":"正式なワイン名（日本語）","producer":"生産者","type":"赤|白|ロゼ|泡|オレンジ|甘口|酒精強化","country":"国","region":"産地（例：ブルゴーニュ、マールボロ）","grapes":"品種（複数は「、」区切り。比率が分かれば付記）","abv":"度数の数字","price":"日本での一般的な小売価格（円・数字のみ）"}`;
-  const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${WEB_MODEL}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':settings.key},body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],tools:[{google_search:{}}]})});
+  const prompt=`次のワインをGoogle検索で調べ、JSONだけを返してください（説明不要）。日本語。不明は空文字。
+${JSON.stringify(q)}
+{"producer":"生産者","type":"赤|白|ロゼ|泡|オレンジ|甘口|酒精強化","country":"国","region":"産地","grapes":"品種（「、」区切り）","abv":"度数の数字","price":"日本での一般的な小売価格（円・数字のみ）"}`;
+  let r;try{r=await tfetch(`https://generativelanguage.googleapis.com/v1beta/models/${WEB_MODEL}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':settings.key},body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],tools:[{google_search:{}}],generationConfig:{maxOutputTokens:300,temperature:0}})},20000)}catch(e){throw new Error(e.name==='AbortError'?'ネット検索が時間切れのため省略':'ネット検索に接続できませんでした')}
   const j=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error(r.status===429?'ネット検索は無料枠の上限のため省略。ラベルの内容のみ':'ネット検索：'+(j.error?.message||r.status));
   return parseJSON((j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join(''));
@@ -880,16 +881,8 @@ function mergeWeb(res,w){
   if(!TC[o.type]&&TC[w.type])o.type=w.type;
   return o;
 }
+const webOn=()=>settings.net!==false&&!!settings.key;
 async function readAny(img,onTry){
-  const r=await readLabelOnly(img,onTry);
-  if(r.who==='Gemini'&&settings.net!==false&&settings.key){
-    onTry&&onTry('ネット検索');
-    try{const w=await enrichWeb(r.res);if(w)return{res:mergeWeb(r.res,w),who:'Gemini',web:true}}
-    catch(e){return{...r,webErr:e.message}}
-  }
-  return r;
-}
-async function readLabelOnly(img,onTry){
   let err=null;
   for(const f of engines()){
     for(let t=0;t<2;t++){
@@ -901,18 +894,29 @@ async function readLabelOnly(img,onTry){
   }
   throw err||new Error('読み取りに使えるAIがありません');
 }
-async function readLabel(){
-  const img=fullImg||photo;if(!img)return;
-  const btn=$('#readBtn'),msg=$('#readMsg');btn.disabled=true;
-  let res=null,who='';
-  let webTag='';
-  try{let r;({res,who}=r=await readAny(img,w=>msg.innerHTML=w==='ネット検索'?'<span class="spin"></span> ネットで品種・産地・価格を確認中…':`<span class="spin"></span> ${w}で読み取り中…`));webTag=r.web?'（ネット検索で確認済み）':r.webErr?`（${r.webErr}）`:''}catch(e){btn.disabled=false;msg.textContent=(e&&e.message)||'読み取れませんでした';return}
-  btn.disabled=false;
+const FIELDS=['name','producer','vintage','country','region','grapes','abv','price'];
+function fillForm(res,only){
   const n=[];
-  ['name','producer','vintage','country','region','grapes','abv','price'].forEach(k=>{let v=String(res[k]??'').trim();if(k==='price'||k==='abv')v=v.replace(/[^\d.]/g,'');if(v){form[k].value=v;n.push(form[k]);}});
-  if(TC[res.type]){form.type.value=res.type;n.push(form.type)}
+  FIELDS.forEach(k=>{let v=String(res[k]??'').trim();if(k==='price'||k==='abv')v=v.replace(/[^\d.]/g,'');if(!v||(only&&!only(k)))return;if(form[k].value!==v){form[k].value=v;n.push(form[k])}});
+  if(TC[res.type]&&(!only||only('type'))&&form.type.value!==res.type){form.type.value=res.type;n.push(form.type);drawTaste()}
   n.forEach(el=>{el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash')});
-  msg.textContent=n.length?`${who}が${n.length}項目を入力しました${webTag}。内容を確認してください。`:'情報を読み取れませんでした';
+  return n.length;
+}
+let readSeq=0;
+async function readLabel(){
+  const img=fullImg||photo;if(!img)return;const seq=++readSeq;
+  const btn=$('#readBtn'),msg=$('#readMsg');btn.disabled=true;
+  let r;
+  try{r=await readAny(img,w=>msg.innerHTML=`<span class="spin"></span> ${w}でラベルを読み取り中…`)}catch(e){btn.disabled=false;msg.textContent=(e&&e.message)||'読み取れませんでした';return}
+  btn.disabled=false;if(seq!==readSeq)return;
+  const snap={};const n1=fillForm(r.res);FIELDS.concat('type').forEach(k=>snap[k]=form[k].value);
+  if(!(r.who==='Gemini'&&webOn())){msg.textContent=n1?`${r.who}が${n1}項目を入力しました。内容を確認してください。`:'情報を読み取れませんでした';return}
+  msg.innerHTML=`${n1}項目を入力しました。<span class="spin"></span> ネットで品種・産地・価格を補足中…（このまま入力を続けられます）`;
+  try{const w=await enrichWeb(r.res);if(seq!==readSeq)return;
+    // ユーザーが触っていない欄だけ上書き
+    const n2=w?fillForm(mergeWeb(r.res,w),k=>form[k].value===snap[k]):0;
+    msg.textContent=`${n1}項目を入力し、ネット検索で${n2}項目を補足しました。内容を確認してください。`}
+  catch(e){if(seq===readSeq)msg.textContent=`${n1}項目を入力しました（${e.message}）。内容を確認してください。`}
 }
 
 /* ---------- batch from photos ---------- */
@@ -929,14 +933,19 @@ function exifDate(buf){
   }catch(e){}return''
 }
 const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-let batch=[],bRun=0;
+let batch=[],bRun=0,webChain=Promise.resolve();
+function applyB(b,res,web){
+  ['name','producer','vintage','country','region','grapes'].forEach(k=>{const v=String(res[k]??'').trim();if(v&&!b[k+'_e']&&!(web&&k==='name'&&b.name))b[k]=v});
+  ['abv','price'].forEach(k=>{const v=String(res[k]??'').replace(/[^\d.]/g,'');if(v)b[k]=v});
+  if(TC[res.type]&&!b.type_e)b.type=res.type;
+}
 function openBatch(){batch=[];bRun++;$('#bList').innerHTML='';$('#bProg').textContent='';$('#bCommon').hidden=true;$('#bSave').disabled=true;$('#bPlace').value='';$('#bCompany').value='';
   const e=engines();$('#bEngine').innerHTML=e.length?`選んだ写真を${e[0]===viaGemini?'Gemini':'Claude'}が1枚ずつ読み取り、ワイン名などを入力します。iPhoneでは「写真ライブラリ」から複数枚を選べます。飲んだ日は写真の撮影日を使います。`:'いまは自動読み取りが使えないため、写真だけ添えた下書きを作ります（ワイン名は手入力）。<a href="#settings" style="color:var(--acc)">設定でGeminiと連携</a>すると自動で読み取れます。';
   fillLists();show('#ovBatch')}
 function dupOf(b){const n=(b.name||'').replace(/\s/g,'');if(!n)return null;return items.find(x=>(x.name||'').replace(/\s/g,'')===n&&String(x.vintage||'')===String(b.vintage||''))}
 function bCard(b,i){const d=dupOf(b);
   return `<div class="bi${b.on?'':' off'}" data-i="${i}"><div class="th"><img src="${esc(b.photo)}" alt=""></div><div>
-  <div class="st">${b.state==='read'?'<span class="spin"></span> 読み取り中…':b.state==='wait'?'待機中':b.state==='ok'?`<span class="ok">✓ ${esc(b.who)}が読み取り</span>`:b.state==='err'?`<span>⚠ ${esc(b.err)}</span>`:'写真のみ'}${d?'<span class="dup">登録済みかも</span>':''}
+  <div class="st">${b.state==='read'?'<span class="spin"></span> 読み取り中…':b.state==='wait'?'待機中':b.state==='ok'?`<span class="ok">✓ ${esc(b.who)}</span>`:b.state==='err'?`<span>⚠ ${esc(b.err)}</span>`:'写真のみ'}${d?'<span class="dup">登録済みかも</span>':''}
   <label class="inc" style="margin-left:auto"><input type="checkbox" data-k="on" ${b.on?'checked':''}>保存する</label></div>
   <div class="f"><input class="inp w" data-k="name" value="${esc(b.name)}" placeholder="ワイン名（必須）">
   <input class="inp" data-k="vintage" value="${esc(b.vintage)}" placeholder="ヴィンテージ" inputmode="numeric">
@@ -950,21 +959,22 @@ $('#bFiles').addEventListener('change',async e=>{
   $('#bCommon').hidden=false;$('#bProg').textContent='写真を準備中…';
   for(const f of files){try{const buf=await f.arrayBuffer();const img=await loadImg(new Blob([buf],{type:f.type||'image/jpeg'}));
       const date=exifDate(buf)||(f.lastModified?ymd(new Date(f.lastModified)):today());
-      batch.push({on:true,state:engines().length?'wait':'none',full:shrink(img,1280,.85),photo:shrinkPhoto(img),name:'',producer:'',vintage:'',type:'赤',country:'',region:'',grapes:'',abv:'',price:'',date,who:'',err:''})}
+      batch.push({on:true,state:engines().length?'wait':'none',full:shrink(img,1024,.8),photo:shrinkPhoto(img),name:'',producer:'',vintage:'',type:'赤',country:'',region:'',grapes:'',abv:'',price:'',date,who:'',err:''})}
     catch(er){toast('読み込めない写真がありました')}}
   drawBatch();
   if(!engines().length){$('#bProg').textContent=`${batch.length}枚。ワイン名を入れてから保存してください。`;return}
   for(let i=base;i<batch.length;i++){
     if(run!==bRun)return;const b=batch[i];b.state='read';patchCard(i);
     $('#bProg').textContent=`読み取り中 ${i+1} / ${batch.length}`;
-    try{const r=await readAny(b.full),{res,who}=r;
-      ['name','producer','vintage','country','region','grapes'].forEach(k=>{const v=String(res[k]??'').trim();if(v&&!b[k+'_e'])b[k]=v});
-      ['abv','price'].forEach(k=>{const v=String(res[k]??'').replace(/[^\d.]/g,'');if(v)b[k]=v});
-      if(TC[res.type]&&!b.type_e)b.type=res.type;b.state='ok';b.who=who+(r.web?'＋ネット検索':'')}
+    try{const r=await readAny(b.full),{res,who}=r;applyB(b,res);b.state='ok';b.who=who+'で読み取り';
+      if(who==='Gemini'&&webOn()){b.who='Geminiで読み取り（ネットで補足中…）';const idx=i;webChain=webChain.then(async()=>{if(run!==bRun)return;
+        try{const w=await enrichWeb(res);if(w)applyB(b,mergeWeb(res,w),true);b.who='Gemini＋ネット検索で読み取り'}catch(e){b.who='Geminiで読み取り（'+e.message+'）'}
+        if(run===bRun)patchCard(idx)})}}
     catch(er){b.state='err';b.err=er.message||'読み取れませんでした'}
     if(run!==bRun)return;patchCard(i);
   }
-  $('#bProg').textContent=`${batch.length}枚の読み取りが終わりました。内容を確認して保存してください。`;
+  $('#bProg').textContent=webOn()?'ラベルの読み取りが終わりました。ネット検索での補足を続けています（このまま確認・保存できます）':`${batch.length}枚の読み取りが終わりました。内容を確認して保存してください。`;
+  await webChain;if(run===bRun)$('#bProg').textContent=`${batch.length}枚の読み取りが終わりました。内容を確認して保存してください。`;
 });
 $('#bList').addEventListener('input',e=>{const el=e.target,c=el.closest('.bi');if(!c||!el.dataset.k)return;const b=batch[+c.dataset.i],k=el.dataset.k;
   if(k==='on'){b.on=el.checked;c.classList.toggle('off',!b.on)}else{b[k]=el.value;b[k+'_e']=true}
@@ -1041,7 +1051,7 @@ $('#aromaIn').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const a
 $('#againIn').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;fv.again=fv.again===b.dataset.ag?'':b.dataset.ag;drawOpts()};
 $('#valueIn').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const v=+b.dataset.va;fv.value=fv.value===v?0:v;drawOpts()};
 $('#starIn').onclick=e=>{const b=e.target.closest('button');if(!b)return;const r=b.getBoundingClientRect(),i=+b.dataset.s,v=(e.clientX-r.left<r.width/2)?i-.5:i;fv.rating=fv.rating===v?0:v;drawStars()};
-$('#pbox').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;try{const img=await loadImg(f);fullImg=shrink(img,1280,.85);setPhoto(shrinkPhoto(img));if(sampleFn||settings.key)readLabel()}catch(er){toast(er.message)}});
+$('#pbox').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;try{const img=await loadImg(f);fullImg=shrink(img,1024,.8);setPhoto(shrinkPhoto(img));if(sampleFn||settings.key)readLabel()}catch(er){toast(er.message)}});
 $('#rmPhoto').onclick=()=>{fullImg=null;setPhoto('')};
 $('#readBtn').onclick=readLabel;
 addEventListener('hashchange',route);
