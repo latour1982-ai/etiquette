@@ -233,13 +233,15 @@ code{font-size:13px;overflow-wrap:anywhere}
       <label>Gemini APIキー
         <input class="inp" id="sKey" type="password" autocomplete="off" placeholder="AIza…">
       </label>
-      <label style="display:flex;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" id="sNet" style="width:20px;height:20px"> 読み取り後にネット検索で品種・産地・価格を確認する（無料・1日500回まで）</label>
+      <label style="display:flex;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" id="sNet" style="width:20px;height:20px"> ネット検索も使って品種・産地・価格まで調べる（無料・1日500回まで）</label>
       <details><summary class="note" style="cursor:pointer;margin:0">詳しい設定</summary>
         <label style="margin-top:8px">モデル名（通常は変更不要）
-          <input class="inp" id="sModel" type="text" placeholder="gemini-3.8-flash">
+          <input class="inp" id="sModel" type="text" placeholder="空欄のままでOK">
         </label>
       </details>
       <div class="status" id="engStatus"></div>
+      <div class="btns"><button class="btn" id="gTest" type="button">接続テスト</button></div>
+      <div class="status" id="gTestOut" hidden style="white-space:pre-wrap"></div>
       <p class="note" style="margin:0">キーはこの端末のブラウザにだけ保存され、記録データやGoogleドライブには入りません。</p>
     </div>
   </div>
@@ -793,7 +795,7 @@ function save(){
 }
 
 /* ---------- image ---------- */
-function loadImg(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),i=new Image();i.onload=()=>{res(i)};i.onerror=()=>rej(new Error('画像を読み込めませんでした'));i.src=u})}
+function loadImg(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),i=new Image();i.onload=()=>{res(i)};i.onerror=()=>rej(new Error('この写真を読み込めませんでした。HEIF形式の写真は読み込めないことがあります（カメラの設定で「JPEG」で保存するか、スクリーンショットを使ってください）'));i.src=u})}
 function shrink(img,max,q){const s=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*s);c.height=Math.round(img.naturalHeight*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',q)}
 const b64=d=>d.split(',')[1];
 // 記録に保存するラベル写真（Googleドライブにも入る）は小さく圧縮する：長辺360px・約15KB目安
@@ -813,43 +815,55 @@ const toBlob=d=>{const s=atob(b64(d)),a=new Uint8Array(s.length);for(let i=0;i<s
 
 /* ---------- label reading ---------- */
 let sampleFn=null;
-const PROMPT=`ワインラベルの写真です。ラベルから読み取れる情報を、次のJSONだけで返してください（説明文不要）。日本語・カタカナはワイン業界で一般的な表記。分からない項目は空文字。銘柄から確実に分かる産地・主な品種・タイプは補ってよい。
-{"name":"ワイン名","producer":"生産者","vintage":"西暦4桁（NVは空文字）","type":"赤|白|ロゼ|泡|オレンジ|甘口|酒精強化","country":"国","region":"産地","grapes":"品種（「、」区切り）","abv":"度数の数字"}`;
+const JA=`値はすべて日本語で書くこと。ワイン名・生産者名もアルファベットのままにせず、日本で一般的なカタカナ表記にする（例：Château Margaux→シャトー・マルゴー、Cloudy Bay→クラウディ・ベイ）。国名・産地名・品種名も日本語（例：France→フランス、Bourgogne→ブルゴーニュ、Pinot Noir→ピノ・ノワール）。分からない項目は空文字。`;
+const KEYS='{"name":"ワイン名","producer":"生産者","vintage":"西暦4桁（NVは空文字）","type":"赤|白|ロゼ|泡|オレンジ|甘口|酒精強化","country":"国","region":"産地","grapes":"品種（「、」区切り）","abv":"度数の数字","price":"日本での一般的な小売価格（円・数字のみ）"}';
+const PROMPT=`ワインラベルの写真です。写っているワインの情報を、次のJSONだけで返してください（説明文不要）。${JA}価格はラベルから分からなければ空文字。\n${KEYS}`;
+const PROMPT_WEB=`ワインラベルの写真です。写っているワインをGoogle検索で調べ、次のJSONだけを返してください（説明文・コードブロック不要）。${JA}\n${KEYS}`;
 function parseJSON(t){if(typeof t==='object'&&t)return t;const m=String(t||'').match(/\{[\s\S]*\}/);if(!m)throw new Error('読み取り結果を解釈できませんでした');return JSON.parse(m[0])}
-const GEMINI_FALLBACK=['gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite'];
-let geminiOK='',noThink=false;
-const tfetch=(url,o,ms)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);return fetch(url,{...o,signal:c.signal}).finally(()=>clearTimeout(t))};// 直近で成功したモデル（同じセッション中はこれを先に使う）
+// 1回のリクエストで済ませる：まず無料でGoogle検索が使える 2.5 Flash-Lite（写真＋検索）、だめなら検索なしで読み取りのみ
+const WEB_MODEL='gemini-2.5-flash-lite';
+const OCR_MODELS=['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-3.8-flash','gemini-3.6-flash'];// 無料枠の回数が多い軽量モデルを先に
+const tfetch=(url,o,ms)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);return fetch(url,{...o,signal:c.signal}).finally(()=>clearTimeout(t))};
+const gkey=()=>String(settings.key||'').replace(/\s/g,'');
+let geminiOK='',webBroken=false;
+async function gcall(model,parts,search,ms){
+  const body={contents:[{role:'user',parts}],generationConfig:{temperature:0,maxOutputTokens:500}};
+  if(search)body.tools=[{google_search:{}}];else body.generationConfig.responseMimeType='application/json';
+  let r;
+  try{r=await tfetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':gkey()},body:JSON.stringify(body)},ms||25000)}
+  catch(e){throw{status:e.name==='AbortError'?408:0,msg:e.name==='AbortError'?'時間切れ':'通信できませんでした'}}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw{status:r.status,msg:String(j.error?.message||''),reason:JSON.stringify(j.error?.details||'')};
+  const t=(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
+  if(!t)throw{status:200,msg:'結果が空でした（'+(j.candidates?.[0]?.finishReason||j.promptFeedback?.blockReason||'不明')+'）'};
+  return t;
+}
+const badKey=e=>(e.status===400||e.status===403)&&/API[_ ]?key|API_KEY|PERMISSION_DENIED|permission/i.test(e.msg+e.reason);
+function gErr(e){
+  if(!e)return'読み取れませんでした';
+  if(badKey(e))return'APIキーが使えません：'+e.msg.slice(0,80)+'（設定でキーを貼り直してください）';
+  if(e.status===429)return /day|Day|daily/.test(e.msg)?'Geminiの今日の無料枠を使い切りました（明日回復します）':'Geminiが混み合っています。1分ほどおいてもう一度お試しください';
+  if(e.status===0)return'Geminiに接続できませんでした（通信環境を確認してください。Claude内ではGoogleへの通信が制限されています）';
+  return'Geminiで読み取れませんでした（'+e.status+(e.msg?'：'+e.msg.slice(0,100):'')+'）';
+}
 async function viaGemini(img){
-  if(!settings.key)throw new Error('ラベル読み取りを使うには「設定」でGemini APIキーを入れてください');
-  const first=settings.model||'gemini-3.8-flash';
-  const models=[...new Set([geminiOK,first,...GEMINI_FALLBACK].filter(Boolean))];
-  // 指定モデル → 無料枠で使えるほかのモデルの順に試す
-  const tries=models.map(m=>[m,false]);
-  let last=null;
-  for(const [model,ground] of tries){
-    const body={contents:[{role:'user',parts:[{text:PROMPT},{inline_data:{mime_type:'image/jpeg',data:b64(img)}}]}]};
-    body.generationConfig={responseMimeType:'application/json',maxOutputTokens:400,temperature:0};if(!noThink)body.generationConfig.thinkingConfig={thinkingLevel:'minimal'};
-    let r;
-    try{r=await tfetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':settings.key},body:JSON.stringify(body)},25000)}
-    catch(e){if(e.name==='AbortError'){last={status:408,msg:'時間切れ',model};continue}throw new Error('Geminiに接続できませんでした（通信環境を確認してください。Claude内ではGoogleへの通信が制限されています）')}
-    const j=await r.json().catch(()=>({}));
-    if(r.ok){
-      const t=(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
-      if(!t){last={status:200,msg:'読み取り結果が空でした'};continue}
-      geminiOK=model;return parseJSON(t);
+  if(!gkey())throw new Error('ラベル読み取りを使うには「設定」でGemini APIキーを入れてください');
+  const pic={inline_data:{mime_type:'image/jpeg',data:b64(img)}};
+  const steps=[];
+  if(webOn()&&!webBroken)steps.push([WEB_MODEL,true]);
+  [...new Set([geminiOK,settings.model&&settings.model!=='gemini-3.8-flash'?settings.model:'',...OCR_MODELS].filter(Boolean))].forEach(m=>steps.push([m,false]));
+  let last=null,rate=null;
+  for(const [m,search] of steps){
+    try{const res=parseJSON(await gcall(m,[{text:search?PROMPT_WEB:PROMPT},pic],search,search?20000:25000));
+      if(!search)geminiOK=m;res.__web=search;return res}
+    catch(e){
+      if(e instanceof Error)e={status:200,msg:e.message};
+      if(badKey(e))throw new Error(gErr(e));
+      if(search&&e.status!==429&&e.status!==408)webBroken=true;// このキーで検索つきが使えない→以後は検索なし
+      if(e.status===429)rate=rate||e;last=e;
     }
-    const msg=String(j.error?.message||'');last={status:r.status,msg,model,ground};
-    if(r.status===400&&!noThink&&/think/i.test(msg)){noThink=true;tries.splice(tries.indexOf(tries.find(x=>x[0]===model))+1,0,[model,false]);continue}
-    if((r.status===400||r.status===403)&&/API[_ ]?key|API_KEY|permission|PERMISSION_DENIED/i.test(msg+JSON.stringify(j.error?.details||'')))
-      throw new Error('APIキーが正しくないか、無効になっています（設定で貼り直してください）');
-    if([429,404,400,500,503].includes(r.status))continue;// 次の組み合わせを試す
-    break;
   }
-  if(last&&last.status===429){
-    const daily=/per.?day|PerDay|daily/i.test(last.msg);
-    const e=new Error(daily?'Geminiの1日の無料枠を使い切りました。明日になると回復します':'Geminiの無料枠の上限に達しました。1分ほどおいてもう一度お試しください');e.rate=true;throw e;
-  }
-  throw new Error('Geminiで読み取れませんでした'+(last?`（${last.status}${last.msg?'：'+last.msg.slice(0,90):''}）`:''));
+  const err=new Error(gErr(rate||last));if(rate)err.rate=true;throw err;
 }
 async function viaClaude(img){
   if(!sampleFn)throw new Error('Claudeの読み取りはClaude内で開いたときだけ使えます');
@@ -858,42 +872,30 @@ async function viaClaude(img){
   const r=await sampleFn(PROMPT,{images:[toBlob(img)],cache:false});
   return parseJSON(r.text);
 }
-function engines(){return settings.key?(sampleFn?[viaGemini,viaClaude]:[viaGemini]):(sampleFn?[viaClaude]:[])}
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-// ラベルの読み取り結果をもとに、Google検索つきで品種・産地・価格を補う（無料枠でGoogle検索が使える gemini-2.5-flash-lite を使用）
-const WEB_MODEL='gemini-2.5-flash-lite';
-async function enrichWeb(res){
-  const q={name:res.name||'',producer:res.producer||'',vintage:res.vintage||'',country:res.country||'',region:res.region||''};
-  if(!q.name&&!q.producer)return null;
-  const prompt=`次のワインをGoogle検索で調べ、JSONだけを返してください（説明不要）。日本語。不明は空文字。
-${JSON.stringify(q)}
-{"producer":"生産者","type":"赤|白|ロゼ|泡|オレンジ|甘口|酒精強化","country":"国","region":"産地","grapes":"品種（「、」区切り）","abv":"度数の数字","price":"日本での一般的な小売価格（円・数字のみ）"}`;
-  let r;try{r=await tfetch(`https://generativelanguage.googleapis.com/v1beta/models/${WEB_MODEL}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':settings.key},body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],tools:[{google_search:{}}],generationConfig:{maxOutputTokens:300,temperature:0}})},20000)}catch(e){throw new Error(e.name==='AbortError'?'ネット検索が時間切れのため省略':'ネット検索に接続できませんでした')}
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(r.status===429?'ネット検索は無料枠の上限のため省略。ラベルの内容のみ':'ネット検索：'+(j.error?.message||r.status));
-  return parseJSON((j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join(''));
+// 設定画面の「接続テスト」
+async function testGemini(){
+  const out=[];
+  for(const [m,search] of [[OCR_MODELS[0],false],[WEB_MODEL,true]]){
+    try{await gcall(m,[{text:'「OK」とだけ返してください'}],search,15000);out.push(`✓ ${search?'ネット検索':'ラベル読み取り'}（${m}）：使えます`)}
+    catch(e){out.push(`✗ ${search?'ネット検索':'ラベル読み取り'}（${m}）：${e.status} ${String(e.msg||'').slice(0,120)}`)}
+  }
+  return out;
 }
-function mergeWeb(res,w){
-  const o={...res};if(!w)return o;
-  const clean=(k,v)=>{v=String(v??'').trim();return k==='price'||k==='abv'?v.replace(/[^\d.]/g,''):v};
-  ['producer','country','region','grapes','abv','price'].forEach(k=>{const v=clean(k,w[k]);if(v)o[k]=v});
-  if(!o.name&&w.name)o.name=clean('name',w.name);
-  if(!TC[o.type]&&TC[w.type])o.type=w.type;
-  return o;
-}
-const webOn=()=>settings.net!==false&&!!settings.key;
+const webOn=()=>settings.net!==false&&!!gkey();
 async function readAny(img,onTry){
   let err=null;
   for(const f of engines()){
     for(let t=0;t<2;t++){
       onTry&&onTry(f===viaGemini?'Gemini':'Claude');
-      try{return{res:await f(img),who:f===viaGemini?'Gemini':'Claude'}}
+      try{const res=await f(img);return{res,who:f===viaGemini?'Gemini':'Claude',web:!!res.__web}}
       catch(e){err=e;if(e.code==='not_granted'){sampleFn=null;break}
-        if(t===0&&((e.rate&&!/1日/.test(e.message))||e.code==='rate_limited')){await sleep(30000);continue}break}
+        if(t===0&&((e.rate&&!/今日/.test(e.message))||e.code==='rate_limited')){await sleep(30000);continue}break}
     }
   }
   throw err||new Error('読み取りに使えるAIがありません');
 }
+function engines(){return settings.key?(sampleFn?[viaGemini,viaClaude]:[viaGemini]):(sampleFn?[viaClaude]:[])}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const FIELDS=['name','producer','vintage','country','region','grapes','abv','price'];
 function fillForm(res,only){
   const n=[];
@@ -907,16 +909,10 @@ async function readLabel(){
   const img=fullImg||photo;if(!img)return;const seq=++readSeq;
   const btn=$('#readBtn'),msg=$('#readMsg');btn.disabled=true;
   let r;
-  try{r=await readAny(img,w=>msg.innerHTML=`<span class="spin"></span> ${w}でラベルを読み取り中…`)}catch(e){btn.disabled=false;msg.textContent=(e&&e.message)||'読み取れませんでした';return}
+  try{r=await readAny(img,w=>msg.innerHTML=`<span class="spin"></span> ${w}で読み取り中…`+(w==='Gemini'&&webOn()?'（ネット検索つき）':''))}catch(e){btn.disabled=false;if(seq===readSeq)msg.textContent=(e&&e.message)||'読み取れませんでした';return}
   btn.disabled=false;if(seq!==readSeq)return;
-  const snap={};const n1=fillForm(r.res);FIELDS.concat('type').forEach(k=>snap[k]=form[k].value);
-  if(!(r.who==='Gemini'&&webOn())){msg.textContent=n1?`${r.who}が${n1}項目を入力しました。内容を確認してください。`:'情報を読み取れませんでした';return}
-  msg.innerHTML=`${n1}項目を入力しました。<span class="spin"></span> ネットで品種・産地・価格を補足中…（このまま入力を続けられます）`;
-  try{const w=await enrichWeb(r.res);if(seq!==readSeq)return;
-    // ユーザーが触っていない欄だけ上書き
-    const n2=w?fillForm(mergeWeb(r.res,w),k=>form[k].value===snap[k]):0;
-    msg.textContent=`${n1}項目を入力し、ネット検索で${n2}項目を補足しました。内容を確認してください。`}
-  catch(e){if(seq===readSeq)msg.textContent=`${n1}項目を入力しました（${e.message}）。内容を確認してください。`}
+  const n=fillForm(r.res);
+  msg.textContent=n?`${r.who}が${n}項目を入力しました${r.web?'（ネット検索で確認）':''}。内容を確認してください。`:'情報を読み取れませんでした';
 }
 
 /* ---------- batch from photos ---------- */
@@ -966,15 +962,11 @@ $('#bFiles').addEventListener('change',async e=>{
   for(let i=base;i<batch.length;i++){
     if(run!==bRun)return;const b=batch[i];b.state='read';patchCard(i);
     $('#bProg').textContent=`読み取り中 ${i+1} / ${batch.length}`;
-    try{const r=await readAny(b.full),{res,who}=r;applyB(b,res);b.state='ok';b.who=who+'で読み取り';
-      if(who==='Gemini'&&webOn()){b.who='Geminiで読み取り（ネットで補足中…）';const idx=i;webChain=webChain.then(async()=>{if(run!==bRun)return;
-        try{const w=await enrichWeb(res);if(w)applyB(b,mergeWeb(res,w),true);b.who='Gemini＋ネット検索で読み取り'}catch(e){b.who='Geminiで読み取り（'+e.message+'）'}
-        if(run===bRun)patchCard(idx)})}}
+    try{const r=await readAny(b.full),{res,who}=r;applyB(b,res);b.state='ok';b.who=who+(r.web?'＋ネット検索':'')+'で読み取り'}
     catch(er){b.state='err';b.err=er.message||'読み取れませんでした'}
     if(run!==bRun)return;patchCard(i);
   }
-  $('#bProg').textContent=webOn()?'ラベルの読み取りが終わりました。ネット検索での補足を続けています（このまま確認・保存できます）':`${batch.length}枚の読み取りが終わりました。内容を確認して保存してください。`;
-  await webChain;if(run===bRun)$('#bProg').textContent=`${batch.length}枚の読み取りが終わりました。内容を確認して保存してください。`;
+  $('#bProg').textContent=`${batch.length}枚の読み取りが終わりました。内容を確認して保存してください。`;
 });
 $('#bList').addEventListener('input',e=>{const el=e.target,c=el.closest('.bi');if(!c||!el.dataset.k)return;const b=batch[+c.dataset.i],k=el.dataset.k;
   if(k==='on'){b.on=el.checked;c.classList.toggle('off',!b.on)}else{b[k]=el.value;b[k+'_e']=true}
@@ -987,6 +979,8 @@ $('#bSave').onclick=()=>{
   toast(`${n}本を登録しました。★評価などは各記録の「編集」から付けられます`+(skip?`（名前のない${skip}枚は保存していません）`:''));
 };
 $('#batchBtn').onclick=openBatch;
+$('#gTest').onclick=async()=>{const o=$('#gTestOut');o.hidden=false;if(!gkey()){o.textContent='先にAPIキーを入れてください';return}o.textContent='テスト中…';$('#gTest').disabled=true;
+  try{o.textContent=(await testGemini()).join('\n')+'\n\nうまくいかないときは、この画面のスクリーンショットを共有してください。'}finally{$('#gTest').disabled=false}};
 $$('#ovBatch [data-close]').forEach(b=>b.addEventListener('click',()=>bRun++));
 
 /* ---------- overlay & toast ---------- */
